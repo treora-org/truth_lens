@@ -1,73 +1,81 @@
-# React + TypeScript + Vite
+# Truth Lens
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Truth Lens is a small React app for **live debates**: it listens to audio, turns speech into **checkable claims**, runs them through a **fact-check** API, and shows results (with optional **spoken call-outs** when a claim looks wrong or misleading).
 
-Currently, two official plugins are available:
+It is built with **React 19**, **TypeScript**, and **Vite 8**. A custom Vite plugin (`plugins/truthLensApi.ts`) adds lightweight **dev/preview** API routes so keys stay on the server and the browser only talks to `/api/...`.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## What it does
 
-## React Compiler
+- **Fact-checking** — Claims are sent to **Groq** (default when `GROQ_API_KEY` is set) or **OpenAI** (`OPENAI_API_KEY`). You can force one provider with `FACT_CHECK_PROVIDER=groq` or `openai`.
+- **Optional web context** — If `TAVILY_API_KEY` is set, the server can pull short search snippets to ground the model’s answer.
+- **Transcription & speakers**
+  - **With `DEEPGRAM_API_KEY`** — Short PCM/WAV chunks from the mic go to Deepgram with **diarization**, so speaker labels come from the cloud.
+  - **Without Deepgram** — The app uses the **browser speech** pipeline where available (e.g. Chrome/Edge) and **pause-based** turn-taking (~2.2s silence flips the inferred debater). Same person with long pauses can be mislabeled.
+- **UI** — Debater names, start/stop, live transcript, fact-check cards, and a “Test fact-check” button for a canned sample claim.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Requirements
 
-## Expanding the ESLint configuration
+- **Node.js** (current LTS is fine) and npm
+- A **Groq** and/or **OpenAI** API key for fact-checking (required to start a session)
+- **Deepgram** (optional) for diarized transcription on one microphone
+- **Tavily** (optional) for web snippets in fact-checks
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+Use **`npm run dev`** or **`npm run preview`** so the Vite middleware serves `/api/config`, `/api/fact-check`, and `/api/transcribe`. Opening the built `dist/` as a static folder alone will **not** expose those routes.
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+## Setup
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+1. Clone the repo and install dependencies:
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+   ```bash
+   npm install
+   ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+2. Copy the example env file and fill in keys (real files next to `package.json`; not only `.env.example`):
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+   ```bash
+   cp .env.example .env.local
+   ```
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+3. Start the dev server:
+
+   ```bash
+   npm run dev
+   ```
+
+4. Open the URL Vite prints (usually `http://localhost:5173`), allow the microphone when prompted, enter debater names, then **Start debate**.
+
+Restart the dev server after changing env files so the plugin reloads keys from disk.
+
+## Environment variables
+
+| Variable | Required | Purpose |
+|----------|----------|---------|
+| `GROQ_API_KEY` | One of Groq/OpenAI | Fact-check via Groq (preferred if both are set, unless overridden) |
+| `OPENAI_API_KEY` | One of Groq/OpenAI | Fact-check via OpenAI (`gpt-4o-mini` for chat) |
+| `FACT_CHECK_PROVIDER` | No | `groq` or `openai` — must match an available key |
+| `GROQ_MODEL` | No | Groq model id (default: `llama-3.3-70b-versatile`) |
+| `DEEPGRAM_API_KEY` | No | Cloud transcription + speaker diarization |
+| `TAVILY_API_KEY` | No | Optional web search context for fact-checks |
+| `TRUTH_LENS_STRICT_SSL` | No | Set to `1` to force strict TLS in development (useful behind corporate inspection; may need `NODE_EXTRA_CA_CERTS`) |
+| `TRUTH_LENS_INSECURE_SSL` | No | In dev, `0` forces verify; in production/preview, `1` relaxes verification (avoid unless you must) |
+
+Vite loads `.env`, `.env.local`, and mode-specific variants from the project root the same way as the plugin.
+
+## Scripts
+
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Dev server with HMR and API middleware |
+| `npm run build` | Typecheck + production build to `dist/` |
+| `npm run preview` | Serve production build (includes API middleware) |
+| `npm run lint` | ESLint |
+
+## Limitations & notes
+
+- Fact-check output is **LLM-assisted**, not a legal or journalistic verdict. Treat it as a **assistant signal**, especially for fast-moving or niche topics.
+- **Pause-based** speaker mode is a heuristic; **Deepgram** is more reliable when both sides speak into one mic.
+- API keys are read by the **Node** side of Vite; do not expose them in client-side env prefixes unless you intentionally redesign the app.
+
+## License
+
+Private project (`"private": true` in `package.json`). Add a license file if you intend to open-source it.
